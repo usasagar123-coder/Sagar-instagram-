@@ -72,6 +72,17 @@ jobs:
             '        return paths.any { File(it).exists() }' \
             '    }' \
             '}' > android/app/src/main/kotlin/com/example/sagar_instagram/MainActivity.kt
+          python3 -c '
+          import glob
+          for path in glob.glob("android/**/*.gradle.kts", recursive=True):
+              txt = open(path).read()
+              txt = txt.replace("mavenCentral()", "maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2/\") }\n        mavenCentral()")
+              open(path, "w").write(txt)
+          for path in glob.glob("android/**/*.gradle", recursive=True):
+              txt = open(path).read()
+              txt = txt.replace("mavenCentral()", "maven { url \"https://maven-central.storage-download.googleapis.com/maven2/\" }\n        mavenCentral()")
+              open(path, "w").write(txt)
+          '
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts 2>/dev/null || true
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle 2>/dev/null || true
           sed -i 's/android:label="sagar_instagram"/android:label="Sagar Instagram"/g' android/app/src/main/AndroidManifest.xml
