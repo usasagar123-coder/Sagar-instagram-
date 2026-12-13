@@ -1,0 +1,104 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Generate Android Project Files
+        run: |
+          mkdir -p _backup/lib
+          cp pubspec.yaml _backup/pubspec.yaml
+          cp lib/main.dart _backup/lib/main.dart
+          flutter create . --org com.example --project-name sagar_instagram --platforms android
+          cp _backup/pubspec.yaml pubspec.yaml
+          cp _backup/lib/main.dart lib/main.dart
+          mkdir -p android/app/src/main/kotlin/com/example/sagar_instagram
+          cat << 'EOF' > android/app/src/main/kotlin/com/example/sagar_instagram/MainActivity.kt
+          package com.example.sagar_instagram
+
+          import android.os.Build
+          import android.view.WindowManager
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.File
+
+          class MainActivity : FlutterActivity() {
+              private val CHANNEL = "com.example.sagar_instagram/security"
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+                      when (call.method) {
+                          "setTrialScreenSecurity" -> {
+                              val enable = call.argument<Boolean>("enable") ?: false
+                              if (enable) {
+                                  window.setFlags(
+                                      WindowManager.LayoutParams.FLAG_SECURE,
+                                      WindowManager.LayoutParams.FLAG_SECURE
+                                  )
+                              } else {
+                                  window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                              }
+                              result.success(true)
+                          }
+                          "checkSecurityIntegrity" -> {
+                              val isRooted = checkRootFiles()
+                              val isEmulator = Build.FINGERPRINT.contains("generic") ||
+                                      Build.MODEL.contains("Emulator") ||
+                                      Build.MODEL.contains("Android SDK built for x86")
+                              result.success(mapOf(
+                                  "isCompromised" to isRooted,
+                                  "isPhysicalDevice" to !isEmulator
+                              ))
+                          }
+                          else -> result.notImplemented()
+                      }
+                  }
+              }
+
+              private fun checkRootFiles(): Boolean {
+                  val paths = arrayOf(
+                      "/system/app/Superuser.apk",
+                      "/sbin/su",
+                      "/system/bin/su",
+                      "/system/xbin/su"
+                  )
+                  return paths.any { File(it).exists() }
+              }
+          }
+          EOF
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts 2>/dev/null || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle 2>/dev/null || true
+          sed -i 's/android:label="sagar_instagram"/android:label="Sagar Instagram"/g' android/app/src/main/AndroidManifest.xml
+          rm -rf _backup
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sagar-instagram-apk
+          path: build/app/outputs/flutter-apk/*.apk
