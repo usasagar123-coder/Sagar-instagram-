@@ -22,35 +22,6 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Configure Fast Google Maven Mirrors
-        run: |
-          mkdir -p ~/.gradle/init.d
-          printf '%s\n' \
-            'def fixRepo = { repo ->' \
-            '    try {' \
-            '        def u = repo.url.toString()' \
-            '        if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {' \
-            '            repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")' \
-            '        }' \
-            '    } catch (Throwable ignored) {}' \
-            '}' \
-            'def prependGoogleMirror = { repos ->' \
-            '    try {' \
-            '        repos.all(fixRepo)' \
-            '        def r = repos.maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }' \
-            '        repos.remove(r)' \
-            '        repos.add(0, r)' \
-            '    } catch (Throwable ignored) {}' \
-            '}' \
-            'gradle.settingsEvaluated { settings ->' \
-            '    try { prependGoogleMirror(settings.pluginManagement.repositories) } catch (Throwable ignored) {}' \
-            '    try { prependGoogleMirror(settings.dependencyResolutionManagement.repositories) } catch (Throwable ignored) {}' \
-            '}' \
-            'gradle.beforeProject { project ->' \
-            '    try { prependGoogleMirror(project.buildscript.repositories) } catch (Throwable ignored) {}' \
-            '    try { prependGoogleMirror(project.repositories) } catch (Throwable ignored) {}' \
-            '}' > ~/.gradle/init.d/mirrors.gradle
-
       - name: Generate Android Project Files
         run: |
           mkdir -p _backup/lib
@@ -101,11 +72,46 @@ jobs:
             '        return paths.any { File(it).exists() }' \
             '    }' \
             '}' > android/app/src/main/kotlin/com/example/sagar_instagram/MainActivity.kt
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts 2>/dev/null || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle 2>/dev/null || true
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts 2>/dev/null || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/g' android/app/build.gradle 2>/dev/null || true
           sed -i 's/android:label="sagar_instagram"/android:label="Sagar Instagram"/g' android/app/src/main/AndroidManifest.xml
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/g' android/app/src/main/AndroidManifest.xml
           rm -rf _backup
+
+      - name: Patch Maven Repositories to Google Mirror
+        run: |
+          python3 - << 'PYEOF'
+          import os, glob, shutil
+
+          def patch_file(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  content = f.read()
+              orig = content
+              if path.endswith(".kts"):
+                  g_mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+                  content = content.replace("mavenCentral()", g_mirror)
+                  content = content.replace("gradlePluginPortal()", g_mirror + "\n        gradlePluginPortal()")
+              else:
+                  g_mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }'
+                  content = content.replace("mavenCentral()", g_mirror)
+                  content = content.replace("gradlePluginPortal()", g_mirror + "\n        gradlePluginPortal()")
+              if content != orig:
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(content)
+                  print("Patched:", path)
+
+          for p in glob.glob("android/**/*.gradle*", recursive=True):
+              if os.path.isfile(p):
+                  patch_file(p)
+
+          flutter_bin = shutil.which("flutter")
+          if flutter_bin:
+              sdk_dir = os.path.dirname(os.path.dirname(os.path.realpath(flutter_bin)))
+              gradle_dir = os.path.join(sdk_dir, "packages", "flutter_tools", "gradle")
+              for p in glob.glob(os.path.join(gradle_dir, "**", "*.gradle*"), recursive=True):
+                  if os.path.isfile(p):
+                      patch_file(p)
+          PYEOF
 
       - name: Install Dependencies
         run: flutter pub get
