@@ -25,49 +25,43 @@ jobs:
       - name: Configure Fast Google Maven Mirrors
         run: |
           mkdir -p ~/.gradle/init.d
-          python3 -c '
-          import os, glob, shutil
-
-          init_script = """allprojects {
-              buildscript {
-                  repositories {
-                      all { ArtifactRepository repo ->
-                          if (repo instanceof MavenArtifactRepository) {
-                              def url = repo.url.toString()
-                              if (url.contains("repo.maven.apache.org") || url.contains("repo1.maven.org")) {
-                                  remove repo
-                              }
-                          }
-                      }
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
-                      google()
-                  }
-              }
-              repositories {
-                  all { ArtifactRepository repo ->
-                      if (repo instanceof MavenArtifactRepository) {
-                          def url = repo.url.toString()
-                          if (url.contains("repo.maven.apache.org") || url.contains("repo1.maven.org")) {
-                              remove repo
-                          }
-                      }
-                  }
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
-                  google()
-              }
-          }
-          """
-          open(os.path.expanduser("~/.gradle/init.d/mirrors.gradle"), "w").write(init_script)
-
-          flutter_bin = shutil.which("flutter")
-          if flutter_bin:
-              sdk_dir = os.path.dirname(os.path.dirname(os.path.realpath(flutter_bin)))
-              gradle_dir = os.path.join(sdk_dir, "packages", "flutter_tools", "gradle")
-              for p in glob.glob(os.path.join(gradle_dir, "**", "*.gradle.kts"), recursive=True):
-                  t = open(p).read()
-                  t = t.replace("mavenCentral()", "maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2/\") }\n        mavenCentral()")
-                  open(p, "w").write(t)
-          '
+          printf '%s\n' \
+            'gradle.settingsEvaluated { settings ->' \
+            '    settings.pluginManagement.repositories.all { repo ->' \
+            '        if (repo instanceof MavenArtifactRepository) {' \
+            '            def u = repo.url.toString()' \
+            '            if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {' \
+            '                repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")' \
+            '            }' \
+            '        }' \
+            '    }' \
+            '    settings.dependencyResolutionManagement.repositories.all { repo ->' \
+            '        if (repo instanceof MavenArtifactRepository) {' \
+            '            def u = repo.url.toString()' \
+            '            if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {' \
+            '                repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")' \
+            '            }' \
+            '        }' \
+            '    }' \
+            '}' \
+            'gradle.allprojects { proj ->' \
+            '    proj.buildscript.repositories.all { repo ->' \
+            '        if (repo instanceof MavenArtifactRepository) {' \
+            '            def u = repo.url.toString()' \
+            '            if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {' \
+            '                repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")' \
+            '            }' \
+            '        }' \
+            '    }' \
+            '    proj.repositories.all { repo ->' \
+            '        if (repo instanceof MavenArtifactRepository) {' \
+            '            def u = repo.url.toString()' \
+            '            if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {' \
+            '                repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")' \
+            '            }' \
+            '        }' \
+            '    }' \
+            '}' > ~/.gradle/init.d/mirrors.gradle
 
       - name: Generate Android Project Files
         run: |
@@ -119,17 +113,6 @@ jobs:
             '        return paths.any { File(it).exists() }' \
             '    }' \
             '}' > android/app/src/main/kotlin/com/example/sagar_instagram/MainActivity.kt
-          python3 -c '
-          import glob
-          for path in glob.glob("android/**/*.gradle.kts", recursive=True):
-              txt = open(path).read()
-              txt = txt.replace("mavenCentral()", "maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2/\") }\n        mavenCentral()")
-              open(path, "w").write(txt)
-          for path in glob.glob("android/**/*.gradle", recursive=True):
-              txt = open(path).read()
-              txt = txt.replace("mavenCentral()", "maven { url \"https://maven-central.storage-download.googleapis.com/maven2/\" }\n        mavenCentral()")
-              open(path, "w").write(txt)
-          '
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' android/app/build.gradle.kts 2>/dev/null || true
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle 2>/dev/null || true
           sed -i 's/android:label="sagar_instagram"/android:label="Sagar Instagram"/g' android/app/src/main/AndroidManifest.xml
