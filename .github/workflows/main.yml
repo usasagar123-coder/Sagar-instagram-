@@ -22,6 +22,53 @@ jobs:
         with:
           channel: 'stable'
 
+      - name: Configure Fast Google Maven Mirrors
+        run: |
+          mkdir -p ~/.gradle/init.d
+          python3 -c '
+          import os, glob, shutil
+
+          init_script = """allprojects {
+              buildscript {
+                  repositories {
+                      all { ArtifactRepository repo ->
+                          if (repo instanceof MavenArtifactRepository) {
+                              def url = repo.url.toString()
+                              if (url.contains("repo.maven.apache.org") || url.contains("repo1.maven.org")) {
+                                  remove repo
+                              }
+                          }
+                      }
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                      google()
+                  }
+              }
+              repositories {
+                  all { ArtifactRepository repo ->
+                      if (repo instanceof MavenArtifactRepository) {
+                          def url = repo.url.toString()
+                          if (url.contains("repo.maven.apache.org") || url.contains("repo1.maven.org")) {
+                              remove repo
+                          }
+                      }
+                  }
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  google()
+              }
+          }
+          """
+          open(os.path.expanduser("~/.gradle/init.d/mirrors.gradle"), "w").write(init_script)
+
+          flutter_bin = shutil.which("flutter")
+          if flutter_bin:
+              sdk_dir = os.path.dirname(os.path.dirname(os.path.realpath(flutter_bin)))
+              gradle_dir = os.path.join(sdk_dir, "packages", "flutter_tools", "gradle")
+              for p in glob.glob(os.path.join(gradle_dir, "**", "*.gradle.kts"), recursive=True):
+                  t = open(p).read()
+                  t = t.replace("mavenCentral()", "maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2/\") }\n        mavenCentral()")
+                  open(p, "w").write(t)
+          '
+
       - name: Generate Android Project Files
         run: |
           mkdir -p _backup/lib
